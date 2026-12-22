@@ -1,4 +1,3 @@
-// src/app/api/admin/products/[id]/images/upload/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
@@ -6,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/server/middleware/admin";
 
-const MAX_SIZE = 10 * 1024 * 1024; // 10 MB
+const MAX_SIZE = 10 * 1024 * 1024;
 const ALLOWED = new Set([
   "image/jpeg",
   "image/png",
