@@ -8,7 +8,7 @@ import { requireAdmin } from "@/server/middleware/admin";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY! // service role, não anon
+  process.env.SUPABASE_SERVICE_ROLE_KEY!
 );
 
 const MAX_SIZE = 10 * 1024 * 1024;
