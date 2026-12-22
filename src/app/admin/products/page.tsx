@@ -54,7 +54,10 @@ export default async function ProductsPage({ searchParams }: Props) {
   const category = params.category ?? "";
   const brand = params.brand ?? "";
   const status = params.status ?? "";
-  const stock = params.stock ?? "in_stock";
+
+  // ✅ CORRIGIDO: sem default implícito "in_stock"
+  const stock = params.stock ?? "";
+
   const featured = params.featured ?? "";
   const categorySource = params.categorySource ?? "";
   const sort = params.sort ?? "newest";
@@ -83,8 +86,25 @@ export default async function ProductsPage({ searchParams }: Props) {
     ...(category ? { categories: { some: { categoryId: category } } } : {}),
     ...(brand ? { brandId: brand } : {}),
     ...(status ? { status: status as ProductStatus } : {}),
-    ...(stock === "in_stock" ? { stock: { gt: 0 } } : {}),
-    ...(stock === "out_of_stock" ? { stock: 0 } : {}),
+
+    // ✅ CORRIGIDO: stock efetivo = physicalStock + supplierStock (dropshipping)
+    ...(stock === "in_stock"
+      ? {
+          OR: [
+            { physicalStock: { gt: 0 } },
+            { supplierStock: { gt: 0 } },
+          ],
+        }
+      : {}),
+    ...(stock === "out_of_stock"
+      ? {
+          AND: [
+            { physicalStock: { lte: 0 } },
+            { supplierStock: { lte: 0 } },
+          ],
+        }
+      : {}),
+
     ...(featured === "true" ? { isFeatured: true } : {}),
     ...(featured === "false" ? { isFeatured: false } : {}),
     ...(categorySource === "AUTO" || categorySource === "MANUAL"
@@ -169,7 +189,6 @@ export default async function ProductsPage({ searchParams }: Props) {
       </div>
 
       <div className="w-full min-w-0">
-        {/* ✅ CORRIGIDO: Apenas a prop totalProducts */}
         <ProductToolbar totalProducts={totalProducts} />
       </div>
 

@@ -131,3 +131,79 @@ export async function DELETE(
     );
   }
 }
+
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    await requireAdmin();
+    const { id } = await params;
+    const body = await request.json();
+    const { urls, alt } = body as { urls?: unknown; alt?: unknown };
+
+    if (!Array.isArray(urls) || urls.length === 0) {
+      return NextResponse.json(
+        { error: "urls é obrigatório (array de strings)" },
+        { status: 400 }
+      );
+    }
+
+    const validUrls = urls
+      .filter((u): u is string => typeof u === "string")
+      .map((u) => u.trim())
+      .filter((u) => /^https?:\/\//.test(u));
+
+    if (validUrls.length === 0) {
+      return NextResponse.json(
+        { error: "Nenhum URL válido (http/https)" },
+        { status: 400 }
+      );
+    }
+
+    const product = await prisma.product.findUnique({
+      where: { id },
+      select: { id: true, name: true },
+    });
+
+    if (!product) {
+      return NextResponse.json(
+        { error: "Produto não encontrado" },
+        { status: 404 }
+      );
+    }
+
+    const existing = await prisma.productImage.findMany({
+      where: { productId: id },
+      select: { position: true, isPrimary: true },
+    });
+
+    const nextPosition =
+      existing.length > 0
+        ? Math.max(...existing.map((e) => e.position)) + 1
+        : 0;
+    const hasPrimary = existing.some((e) => e.isPrimary);
+
+    const created = await prisma.productImage.createMany({
+      data: validUrls.map((url, i) => ({
+        productId: id,
+        url,
+        alt: typeof alt === "string" && alt.trim() ? alt.trim() : product.name,
+        position: nextPosition + i,
+        isPrimary: !hasPrimary && i === 0,
+        isHidden: false,
+      })),
+    });
+
+    return NextResponse.json(
+      { success: true, added: created.count },
+      { status: 201 }
+    );
+  } catch (error) {
+    console.error(error);
+    return NextResponse.json(
+      { error: "Erro ao adicionar imagens" },
+      { status: 500 }
+    );
+  }
+}

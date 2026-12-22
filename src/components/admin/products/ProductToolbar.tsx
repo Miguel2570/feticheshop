@@ -36,6 +36,7 @@ export function ProductToolbar({ totalProducts = 0 }: ProductToolbarProps) {
   const [search, setSearch] = useState(searchParams.get("search") ?? "");
   const [categories, setCategories] = useState<Category[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
+  const [brandsLoaded, setBrandsLoaded] = useState(false);
   const [loadingAll, setLoadingAll] = useState<"show" | "hide" | null>(null);
   const [showMore, setShowMore] = useState(false);
 
@@ -61,24 +62,33 @@ export function ProductToolbar({ totalProducts = 0 }: ProductToolbarProps) {
 
   useEffect(() => {
     async function loadBrands() {
+      setBrandsLoaded(false);
       try {
         const url = currentCategory
           ? `/api/admin/brands-for-products?category=${encodeURIComponent(currentCategory)}`
           : "/api/admin/brands-for-products";
 
         const response = await fetch(url);
-        if (!response.ok) return;
+        if (!response.ok) {
+          setBrands([]);
+          return;
+        }
 
         const data = await response.json();
         setBrands(Array.isArray(data) ? data : []);
       } catch (error) {
         console.error("Erro ao carregar marcas:", error);
+        setBrands([]);
+      } finally {
+        setBrandsLoaded(true);
       }
     }
     loadBrands();
   }, [currentCategory]);
 
+  // ✅ CORRIGIDO: só limpa a marca do URL depois de as marcas carregarem
   useEffect(() => {
+    if (!brandsLoaded) return;
     if (brands.length === 0) return;
     const selectedBrand = searchParams.get("brand");
     if (!selectedBrand) return;
@@ -88,9 +98,9 @@ export function ProductToolbar({ totalProducts = 0 }: ProductToolbarProps) {
       const params = new URLSearchParams(searchParams.toString());
       params.delete("brand");
       params.delete("page");
-      router.push(`/admin/products?${params.toString()}`, { scroll: false });
+      router.replace(`/admin/products?${params.toString()}`, { scroll: false });
     }
-  }, [brands, searchParams, router]);
+  }, [brandsLoaded, brands, searchParams, router]);
 
   const handleSearchChange = (value: string) => {
     setSearch(value);
@@ -215,7 +225,8 @@ export function ProductToolbar({ totalProducts = 0 }: ProductToolbarProps) {
     searchParams.get("minPrice") ||
     searchParams.get("maxPrice");
 
-  const stockValue = searchParams.get("stock") ?? "in_stock";
+  // ✅ CORRIGIDO: sem default "in_stock"
+  const stockValue = searchParams.get("stock") ?? "";
   const onlyInStock = stockValue === "in_stock";
 
   const moreFiltersActive =
@@ -284,7 +295,7 @@ export function ProductToolbar({ totalProducts = 0 }: ProductToolbarProps) {
           {/* Toggle stock simplificado */}
           <button
             type="button"
-            onClick={() => updateParam("stock", onlyInStock ? "all" : "in_stock")}
+            onClick={() => updateParam("stock", onlyInStock ? "" : "in_stock")}
             className={`inline-flex h-12 items-center gap-2 rounded-xl border-2 px-4 text-sm font-medium transition ${
               onlyInStock
                 ? "border-pink-500 bg-pink-50 text-pink-700"
