@@ -1,13 +1,17 @@
 // src/app/api/admin/products/[id]/images/upload/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
-import { writeFile, mkdir } from "node:fs/promises";
-import path from "node:path";
+import { createClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin } from "@/server/middleware/admin";
 
-const MAX_SIZE = 10 * 1024 * 1024; // 10 MB por ficheiro
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.SUPABASE_SERVICE_ROLE_KEY! // service role, não anon
+);
+
+const MAX_SIZE = 10 * 1024 * 1024;
 const ALLOWED = new Set([
   "image/jpeg",
   "image/png",
@@ -18,18 +22,12 @@ const ALLOWED = new Set([
 
 function extFromMime(mime: string): string {
   switch (mime) {
-    case "image/jpeg":
-      return ".jpg";
-    case "image/png":
-      return ".png";
-    case "image/webp":
-      return ".webp";
-    case "image/gif":
-      return ".gif";
-    case "image/avif":
-      return ".avif";
-    default:
-      return ".bin";
+    case "image/jpeg": return ".jpg";
+    case "image/png": return ".png";
+    case "image/webp": return ".webp";
+    case "image/gif": return ".gif";
+    case "image/avif": return ".avif";
+    default: return ".bin";
   }
 }
 
@@ -46,72 +44,59 @@ export async function POST(
       select: { id: true, name: true },
     });
     if (!product) {
-      return NextResponse.json(
-        { error: "Produto não encontrado" },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "Produto não encontrado" }, { status: 404 });
     }
 
     const form = await request.formData();
     const files = form.getAll("files").filter((f): f is File => f instanceof File);
-
     if (files.length === 0) {
-      return NextResponse.json(
-        { error: "Nenhum ficheiro recebido (campo 'files')" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Nenhum ficheiro recebido" }, { status: 400 });
     }
-
-    // Pasta destino: public/uploads/products/{productId}
-    const uploadDir = path.join(
-      process.cwd(),
-      "public",
-      "uploads",
-      "products",
-      productId
-    );
-    await mkdir(uploadDir, { recursive: true });
 
     const savedUrls: string[] = [];
     const errors: string[] = [];
 
     for (const file of files) {
       if (!ALLOWED.has(file.type)) {
-        errors.push(`${file.name}: tipo não permitido (${file.type})`);
+        errors.push(`${file.name}: tipo não permitido`);
         continue;
       }
       if (file.size > MAX_SIZE) {
-        errors.push(`${file.name}: demasiado grande (${file.size} bytes)`);
+        errors.push(`${file.name}: demasiado grande`);
         continue;
       }
 
       const ext = extFromMime(file.type);
-      const filename = `${randomUUID()}${ext}`;
-      const dest = path.join(uploadDir, filename);
-
+      const filename = `${productId}/${randomUUID()}${ext}`;
       const buffer = Buffer.from(await file.arrayBuffer());
-      await writeFile(dest, buffer);
 
-      // URL pública servida pelo Next (public/ é servido na raiz)
-      savedUrls.push(`/uploads/products/${productId}/${filename}`);
+      const { error } = await supabase.storage
+        .from("products")
+        .upload(filename, buffer, {
+          contentType: file.type,
+          upsert: false,
+        });
+
+      if (error) {
+        errors.push(`${file.name}: ${error.message}`);
+        continue;
+      }
+
+      const { data } = supabase.storage.from("products").getPublicUrl(filename);
+      savedUrls.push(data.publicUrl);
     }
 
     if (savedUrls.length === 0) {
-      return NextResponse.json(
-        { error: "Nenhum ficheiro válido", details: errors },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Nenhum ficheiro válido", details: errors }, { status: 400 });
     }
 
-    // Inserir na BD (mesma lógica do POST de URLs)
     const existing = await prisma.productImage.findMany({
       where: { productId },
       select: { position: true, isPrimary: true },
     });
-    const nextPosition =
-      existing.length > 0
-        ? Math.max(...existing.map((e) => e.position)) + 1
-        : 0;
+    const nextPosition = existing.length > 0
+      ? Math.max(...existing.map((e) => e.position)) + 1
+      : 0;
     const hasPrimary = existing.some((e) => e.isPrimary);
 
     const created = await prisma.productImage.createMany({
@@ -125,20 +110,9 @@ export async function POST(
       })),
     });
 
-    return NextResponse.json(
-      {
-        success: true,
-        added: created.count,
-        urls: savedUrls,
-        errors: errors.length ? errors : undefined,
-      },
-      { status: 201 }
-    );
+    return NextResponse.json({ success: true, added: created.count }, { status: 201 });
   } catch (error) {
     console.error(error);
-    return NextResponse.json(
-      { error: "Erro ao fazer upload" },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Erro ao fazer upload" }, { status: 500 });
   }
 }
