@@ -68,6 +68,15 @@ export async function POST(
     }
 
     const form = await request.formData();
+    const rawFiles = form.getAll("files");
+    console.log("RAW FILES RECEBIDOS:", rawFiles.length);
+    for (const f of rawFiles) {
+      if (f instanceof File) {
+        console.log("  FILE:", f.name, "| type:", f.type, "| size:", f.size);
+      } else {
+        console.log("  NON-FILE:", f);
+      }
+    }
     const files = form
       .getAll("files")
       .filter((f): f is File => f instanceof File);
@@ -104,6 +113,7 @@ export async function POST(
         });
 
       if (error) {
+        console.error(`❌ Supabase upload falhou para ${file.name}:`, error);
         errors.push(`${file.name}: ${error.message}`);
         continue;
       }
@@ -117,7 +127,7 @@ export async function POST(
 
     if (savedUrls.length === 0) {
       return NextResponse.json(
-        { error: "Nenhum ficheiro válido", details: errors },
+        { error: `Nenhum ficheiro válido: ${errors.join(" | ")}`, details: errors },
         { status: 400 }
       );
     }
